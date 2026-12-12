@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Private Access</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
+         max-width: 420px; margin: 12vh auto 0; padding: 24px; line-height: 1.6; }
+  h1 { font-size: 1.25rem; margin: 0 0 8px; }
+  .sub { font-size: .9rem; opacity: .7; margin: 0 0 18px; }
+  input, button { width: 100%; box-sizing: border-box; font-size: 16px; padding: 12px 14px; border-radius: 10px; }
+  input { border: 1px solid #9995; background: transparent; margin-bottom: 12px; }
+  button { border: 0; background: #2da44e; color: #fff; font-weight: 700; cursor: pointer; }
+  .msg { margin-top: 12px; font-size: .9rem; color: #d93025; min-height: 1.4em; }
+  .clr { margin-top: 18px; font-size: .85rem; opacity: .65; text-align: center; }
+  .clr a { color: inherit; }
+</style>
+</head>
+<body>
+  <h1>私人入口（僅限本人）</h1>
+  <p class="sub" id="st">正在連線驗證中…</p>
+  <form id="fm" style="display:none">
+    <input id="inp" type="password" placeholder="請輸入存取金鑰" autocomplete="current-password" required>
+    <button type="submit">進入</button>
+  </form>
+  <div class="msg" id="err"></div>
+  <div class="clr"><a href="#" id="clrBtn" style="display:none">清除已記住的金鑰</a></div>
+<script>
+(function(){
+  var LS_KEY = "feedly_go_k";
+  var st = document.getElementById("st");
+  var fm = document.getElementById("fm");
+  var inp = document.getElementById("inp");
+  var err = document.getElementById("err");
+  var clr = document.getElementById("clrBtn");
+
+  function b64ToBytes(b64){
+    var bin = atob(b64), len = bin.length, u = new Uint8Array(len);
+    for (var i = 0; i < len; i++) u[i] = bin.charCodeAt(i);
+    return u;
+  }
+
+  function getHashKey(){
+    var m = (location.hash || "").match(/(?:^#|&)k=([^&]+)/);
+    return m ? decodeURIComponent(m[1]).trim() : "";
+  }
+
+  async function decryptUrl(payload, keyStr){
+    var keyHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(keyStr));
+    var cryptoKey = await crypto.subtle.importKey("raw", keyHash, { name: "AES-GCM" }, false, ["decrypt"]);
+    var plainBuf = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: b64ToBytes(payload.iv) },
+      cryptoKey,
+      b64ToBytes(payload.d)
+    );
+    return new TextDecoder().decode(plainBuf);
+  }
+
+  function showForm(msg){
+    st.textContent = "請輸入存取金鑰以跳轉";
+    fm.style.display = "block";
+    err.textContent = msg || "";
+    try { clr.style.display = localStorage.getItem(LS_KEY) ? "inline" : "none"; } catch(e){}
+  }
+
+  async function tryGo(keyStr, fromUser){
+    if (!keyStr) { showForm(""); return; }
+    st.textContent = "正在解密並跳轉…";
+    err.textContent = "";
+    try {
+      var res = await fetch("./f.json?t=" + Date.now(), { cache: "no-store" });
+      if (!res.ok) throw new Error("尚未發布網址（HTTP " + res.status + "）");
+      var payload = await res.json();
+      var url = await decryptUrl(payload, keyStr);
+      if (!/^https:\/\/[a-z0-9.-]+/i.test(url)) throw new Error("解密結果無效");
+      try { localStorage.setItem(LS_KEY, keyStr); } catch(e){}
+      location.replace(url.replace(/\/+$/, "") + "/?key=" + encodeURIComponent(keyStr));
+    } catch (e) {
+      if (fromUser) {
+        showForm("金鑰錯誤或尚未同步，請重新輸入");
+      } else {
+        try { if (!getHashKey()) localStorage.removeItem(LS_KEY); } catch(ex){}
+        showForm("請輸入正確的存取金鑰");
+      }
+    }
+  }
+
+  fm.onsubmit = function(ev){
+    ev.preventDefault();
+    tryGo((inp.value || "").trim(), true);
+  };
+  clr.onclick = function(ev){
+    ev.preventDefault();
+    try { localStorage.removeItem(LS_KEY); } catch(e){}
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    showForm("已清除本機金鑰");
+  };
+
+  var hk = getHashKey();
+  var sk = "";
+  try { sk = localStorage.getItem(LS_KEY) || ""; } catch(e){}
+  tryGo(hk || sk, false);
+})();
+</script>
+</body>
+</html>
