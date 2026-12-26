@@ -80,7 +80,9 @@
       var url = await decryptUrl(payload, keyStr);
       if (!/^https:\/\/[a-z0-9.-]+/i.test(url)) throw new Error("解密結果無效");
       try { localStorage.setItem(LS_KEY, keyStr); } catch(e){}
-      location.replace(url.replace(/\/+$/, "") + "/?key=" + encodeURIComponent(keyStr));
+      var sp = new URLSearchParams(location.search || "");
+      var fq = sp.get("focus");
+      location.replace(url.replace(/\/+$/, "") + "/?key=" + encodeURIComponent(keyStr) + (fq ? ("&focus=" + encodeURIComponent(fq)) : ""));
     } catch (e) {
       if (fromUser) {
         showForm("金鑰錯誤或尚未同步，請重新輸入");
